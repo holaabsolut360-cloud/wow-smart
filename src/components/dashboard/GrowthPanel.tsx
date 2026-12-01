@@ -7,6 +7,8 @@ import { apiClient } from '../../services/api';
 import { LoyaltyPanel } from './LoyaltyPanel';
 import { ImageUpload, resizeAndCompress } from '../ImageUpload';
 import { isValidWhatsapp, normalizeWhatsapp } from '../../config/templates';
+import { computeSubscriptionAmount } from '../../lib/subscriptionPricing';
+import { IzipayCardForm } from '../IzipayCardForm';
 
 interface Props {
   company: Company;
@@ -15,13 +17,12 @@ interface Props {
 }
 
 const PLANS = [
-  { name: 'Emprendedor', base: 15 },
-  { name: 'Negocio Pequeño', base: 39 },
-  { name: 'Empresa', base: 79 },
+  { name: 'Emprendedor' },
+  { name: 'Negocio Pequeño' },
+  { name: 'Empresa' },
 ];
-const withIgv = (n: number) => Math.round(n * 1.18 * 100) / 100;
 const ANNUAL_PCT = 20;
-const priceFor = (base: number, billing: string) => withIgv(billing === 'anual' ? Math.round(base * 12 * (1 - ANNUAL_PCT / 100) * 100) / 100 : base);
+const priceFor = (name: string, billing: string) => computeSubscriptionAmount(name, billing === 'anual' ? 12 : 1) ?? 0;
 
 // Envía cada paso del onboarding y la compra (plan pagado aprobado) una sola vez por navegador.
 const reportProgress = (d: any) => {
@@ -49,10 +50,16 @@ export function GrowthPanel({ company, setCompany, goToTab }: Props) {
   const [proof, setProof] = useState('');
   const [renewMsg, setRenewMsg] = useState('');
   const [pay, setPay] = useState<any>(null);
+  const [cardOn, setCardOn] = useState(false);
+  const [cardOpen, setCardOpen] = useState(false);
   const qrRef = useRef<HTMLDivElement>(null);
 
   const load = () => apiClient.get('/api/growth/me').then((d: any) => { reportProgress(d); setG(d); return d; }).catch((e: any) => setErr(e.message));
-  useEffect(() => { load(); apiClient.get('/api/payment-settings').then(setPay).catch(() => {}); }, []);
+  useEffect(() => {
+    load();
+    apiClient.get('/api/payment-settings').then(setPay).catch(() => {});
+    fetch('/api/izipay/config').then(r => r.ok ? r.json() : null).then(d => setCardOn(Boolean(d?.enabled))).catch(() => setCardOn(false));
+  }, []);
 
   const saveCompany = async (patch: Partial<Company>) => {
     setSaving(true);
@@ -240,13 +247,39 @@ export function GrowthPanel({ company, setCompany, goToTab }: Props) {
                 {PLANS.map(p => (
                   <button key={p.name} onClick={() => setPlan(p.name)} className={`p-2 rounded-xl border text-left ${plan === p.name ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200'}`}>
                     <div className="text-xs font-bold text-slate-700">{p.name}</div>
-                    <div className="text-sm font-extrabold text-indigo-700">S/ {priceFor(p.base, billing).toFixed(2)}</div>
+                    <div className="text-sm font-extrabold text-indigo-700">S/ {priceFor(p.name, billing).toFixed(2)}</div>
                     <div className="text-[10px] text-slate-500">{billing === 'anual' ? '12 meses · IGV incl.' : 'IGV incluido'}</div>
                   </button>
                 ))}
               </div>
+              {cardOn && !cardOpen && (
+                <button type="button" onClick={() => setCardOpen(true)} className="mb-3 w-full py-3 rounded-xl bg-slate-900 text-white font-bold">
+                  Pagar con tarjeta
+                </button>
+              )}
+              {cardOn && cardOpen && (
+                <div className="mb-4">
+                  <IzipayCardForm
+                    plan={plan}
+                    billing={billing}
+                    businessName={g.company.name}
+                    onResult={(result) => {
+                      if (result.status === 'Aprobado') {
+                        gaTrack('purchase', { currency: 'PEN', value: result.amount, plan: result.plan, transaction_id: result.orderId });
+                        setRenewMsg(`¡Listo! Izipay confirmó tu pago de S/ ${Number(result.amount || 0).toFixed(2)}. Tu plan ${plan}${billing === 'anual' ? ' por 12 meses' : ''} ya está activo.`);
+                      } else if (result.status === 'Rechazado') {
+                        alert('El banco no aprobó el pago. Puedes intentar con otra tarjeta o pagar con Yape.');
+                        setCardOpen(false);
+                      } else {
+                        setRenewMsg('Recibimos la respuesta del banco. Activamos tu plan cuando Izipay confirma que el pago quedó como pagado. No hace falta subir un voucher.');
+                      }
+                    }}
+                  />
+                  <p className="text-xs text-slate-500 text-center mt-3">o paga con Yape y sube tu captura</p>
+                </div>
+              )}
               <div className="text-sm text-slate-600 mb-3">
-                1) Yapea <b>S/ {priceFor(PLANS.find(p => p.name === plan)!.base, billing).toFixed(2)}</b>{pay?.configured ? <> a <b>{pay.accountNumber}</b> ({pay.companyName})</> : <> — te enviamos el número por <a className="text-indigo-600 font-bold" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${pay?.whatsapp || '51901345791'}?text=${encodeURIComponent('Hola, quiero renovar mi plan ' + plan + ' de WowSmart (' + g.company.name + ')')}`}>WhatsApp</a></>}. 2) Sube la captura. 3) Nosotros lo aprobamos.
+                1) Yapea <b>S/ {priceFor(plan, billing).toFixed(2)}</b>{pay?.configured ? <> a <b>{pay.accountNumber}</b> ({pay.companyName})</> : <> — te enviamos el número por <a className="text-indigo-600 font-bold" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${pay?.whatsapp || '51901345791'}?text=${encodeURIComponent('Hola, quiero renovar mi plan ' + plan + ' de WowSmart (' + g.company.name + ')')}`}>WhatsApp</a></>}. 2) Sube la captura. 3) Nosotros lo aprobamos.
               </div>
               <label className="flex items-center justify-center gap-2 w-full p-3 border-2 border-dashed border-slate-300 rounded-xl cursor-pointer hover:bg-slate-50 text-sm font-semibold text-slate-600">
                 <Upload className="w-4 h-4" /> {proof ? 'Captura lista ✔ (cambiar)' : 'Subir captura del Yape'}

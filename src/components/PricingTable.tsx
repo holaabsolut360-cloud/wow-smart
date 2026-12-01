@@ -81,7 +81,7 @@ export default function PricingTable() {
       </div>
 
       <div className="mt-10 flex flex-col items-center gap-4 text-center">
-        <p className="text-sm md:text-base font-semibold text-slate-600">Sin contratos, cancela cuando quieras · Paga con Yape o Plin</p>
+        <p className="text-sm md:text-base font-semibold text-slate-600">Sin contratos, cancela cuando quieras · Paga con Yape, Plin o tarjeta</p>
         {anual && <p className="text-xs text-slate-500">Precios sin IGV. El plan anual se paga una sola vez por 12 meses.</p>}
         <a href={`https://wa.me/51901345791?text=${encodeURIComponent('Hola, tengo dudas sobre los planes de WowSmart')}`} target="_blank" rel="noopener noreferrer"
           className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold shadow-sm transition-colors">

@@ -27,7 +27,7 @@ export default function Terms() {
       <h2>3. Planes, precios y pagos</h2>
       <ul>
         <li>Los precios se muestran en soles (S/) por mes en la página de planes. Pueden incluir o sumar el IGV según se indique al pagar.</li>
-        <li>La suscripción se activa cuando confirmamos tu pago (Yape, Plin, transferencia u otro medio que te indiquemos).</li>
+        <li>La suscripción se activa cuando confirmamos tu pago (Yape, Plin o transferencia) o, si pagas con tarjeta, cuando Izipay confirma que el cobro quedó pagado.</li>
         <li>La prueba gratuita dura el plazo indicado al registrarte. Al terminar, debes elegir un plan para seguir usando las funciones de pago.</li>
         <li>Si la suscripción vence y no se renueva, podemos limitar el acceso a la cuenta. Tus datos se conservan según la sección 7.</li>
         <li>Podemos cambiar los precios con aviso previo de al menos 30 días. El cambio aplica desde la siguiente renovación.</li>

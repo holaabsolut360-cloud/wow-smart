@@ -2,9 +2,12 @@ import { track as gaTrack } from '../lib/analytics';
 import React, { useState } from 'react';
 import { WHATSAPP_ENABLED, whatsappLink } from '../config/site';
 import { motion, AnimatePresence } from 'motion/react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
-import { CheckCircle2, ArrowRight, ArrowLeft, ShieldCheck, CreditCard, Upload, Mail } from 'lucide-react';
+import { useParams, Link } from 'react-router-dom';
+import { CheckCircle2, ArrowRight, ArrowLeft, ShieldCheck, CreditCard, Upload } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { computeSubscriptionAmount } from '../lib/subscriptionPricing';
+import { checkoutPaymentMethods, isCardMethod } from '../lib/checkoutPayment';
+import { IzipayCardForm } from '../components/IzipayCardForm';
 
 const PLAN_DETAILS = {
   'emprendedor': {
@@ -39,30 +42,23 @@ const PLAN_DETAILS = {
   }
 };
 
-// IGV Perú. Cuando exista pasarela real (Izipay), este cálculo
-// puede ajustarse o delegarse al proveedor de pago.
-const IGV_RATE = 0.18;
-
-// Métodos habilitados por ahora. "Tarjeta" queda comentado hasta
-// que se configure la pasarela de pagos (Izipay) de la empresa.
-const PAYMENT_METHODS = [
-  // { id: 'tarjeta', label: 'Tarjeta de Crédito / Débito (Izipay)' }, // Próximamente
-  { id: 'yape', label: 'Yape' },
-  { id: 'plin', label: 'Plin' },
-];
-
 type CheckoutStep = 'summary' | 'payment-method' | 'payment-details' | 'register' | 'success';
+type PaidHow = 'voucher' | 'card' | 'card-wait';
 
 export default function Checkout() {
   const { planId } = useParams<{ planId: string }>();
-  const navigate = useNavigate();
   
   const selectedPlan = PLAN_DETAILS[(planId as keyof typeof PLAN_DETAILS) || 'negocio'];
 
-  const igvAmount = Math.round(selectedPlan.price * IGV_RATE * 100) / 100;
-  const totalWithIgv = Math.round((selectedPlan.price + igvAmount) * 100) / 100;
+  const totalWithIgv = computeSubscriptionAmount(selectedPlan.name, 1) ?? selectedPlan.price;
+  const igvAmount = Math.round((totalWithIgv - selectedPlan.price) * 100) / 100;
   
   const [step, setStep] = useState<CheckoutStep>('summary');
+  const [cardEnabled, setCardEnabled] = useState(false);
+  const [sessionEmail, setSessionEmail] = useState<string | null | undefined>(undefined);
+  const [paidHow, setPaidHow] = useState<PaidHow>('voucher');
+  const [accountNote, setAccountNote] = useState('');
+  const paymentMethods = checkoutPaymentMethods(cardEnabled);
   const [formData, setFormData] = useState({
     businessName: '',
     ownerName: '',
@@ -81,6 +77,13 @@ export default function Checkout() {
       .then(r => (r.ok ? r.json() : null))
       .then(data => { if (data) setPaymentSettings(data); })
       .catch(() => null);
+    fetch('/api/izipay/config')
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => setCardEnabled(Boolean(data?.enabled)))
+      .catch(() => setCardEnabled(false));
+    supabase.auth.getSession()
+      .then(({ data }) => setSessionEmail(data.session?.user?.email || null))
+      .catch(() => setSessionEmail(null));
   }, []);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -279,7 +282,7 @@ export default function Checkout() {
                   </div>
 
                   <div className="space-y-3 mb-8">
-                    {PAYMENT_METHODS.map(method => (
+                    {paymentMethods.map(method => (
                       <label 
                         key={method.id} 
                         className={`flex items-center justify-between p-4 rounded-2xl border-2 cursor-pointer transition-all ${
@@ -297,14 +300,18 @@ export default function Checkout() {
                           />
                           <span className="font-bold text-slate-700">{method.label}</span>
                         </div>
-                        <div className="w-8 h-8 bg-slate-100 rounded flex items-center justify-center text-xs font-bold text-slate-500">QR</div>
+                        {method.id === 'tarjeta'
+                          ? <CreditCard className="w-5 h-5 text-indigo-600" />
+                          : <div className="w-8 h-8 bg-slate-100 rounded flex items-center justify-center text-xs font-bold text-slate-500">QR</div>}
                       </label>
                     ))}
                   </div>
 
-                  <p className="text-xs text-slate-400 text-center mb-6">
-                    Próximamente: pago con tarjeta de crédito/débito vía Izipay.
-                  </p>
+                  {!cardEnabled && (
+                    <p className="text-xs text-slate-400 text-center mb-6">
+                      Próximamente: pago con tarjeta de crédito/débito vía Izipay.
+                    </p>
+                  )}
 
                   <button 
                     onClick={() => setStep('payment-details')}
@@ -354,6 +361,79 @@ export default function Checkout() {
                   </div>
 
                   <div className="p-8">
+                    {isCardMethod(paymentMethod) ? (
+                      <div>
+                        {sessionEmail === undefined ? (
+                          <p className="text-center text-slate-500">Cargando tu cuenta…</p>
+                        ) : !sessionEmail ? (
+                          <form onSubmit={async (e) => {
+                            e.preventDefault();
+                            setIsLoading(true);
+                            setAccountNote('');
+                            try {
+                              const { data, error } = await supabase.auth.signUp({
+                                email: formData.email,
+                                password: formData.password,
+                                options: {
+                                  data: { full_name: formData.ownerName, business_name: formData.businessName },
+                                  emailRedirectTo: window.location.origin + `/checkout/${planId || 'negocio'}`,
+                                },
+                              });
+                              if (error) throw error;
+                              gaTrack('sign_up', { method: 'checkout_card' });
+                              if (data.session?.user?.email) setSessionEmail(data.session.user.email);
+                              else setAccountNote('Te enviamos un correo para confirmar tu cuenta. Cuando ingreses, vuelve aquí y elige tarjeta.');
+                            } catch (err: any) {
+                              alert(err.message || 'No se pudo crear la cuenta');
+                            } finally {
+                              setIsLoading(false);
+                            }
+                          }} className="space-y-4">
+                            <p className="text-slate-600 text-center mb-2">Para pagar con tarjeta crea tu cuenta. El cobro se confirma con Izipay y tu plan se activa solo.</p>
+                            <div>
+                              <label className="block text-sm font-bold text-slate-700 mb-1">Nombre de tu negocio</label>
+                              <input name="businessName" value={formData.businessName} onChange={handleInputChange} required className="w-full px-4 py-3 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Ej. Mi Tiendita" />
+                            </div>
+                            <div>
+                              <label className="block text-sm font-bold text-slate-700 mb-1">Nombre completo</label>
+                              <input name="ownerName" value={formData.ownerName} onChange={handleInputChange} required className="w-full px-4 py-3 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-indigo-500" />
+                            </div>
+                            <div>
+                              <label className="block text-sm font-bold text-slate-700 mb-1">Correo electrónico</label>
+                              <input type="email" name="email" value={formData.email} onChange={handleInputChange} required className="w-full px-4 py-3 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-indigo-500" />
+                            </div>
+                            <div>
+                              <label className="block text-sm font-bold text-slate-700 mb-1">Contraseña</label>
+                              <input type="password" name="password" value={formData.password} onChange={handleInputChange} required minLength={6} className="w-full px-4 py-3 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-indigo-500" />
+                            </div>
+                            {accountNote && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">{accountNote}</p>}
+                            <button type="submit" disabled={isLoading} className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl disabled:opacity-70">
+                              {isLoading ? 'Creando cuenta…' : 'Crear cuenta y pagar con tarjeta'}
+                            </button>
+                            <Link to="/auth" className="block text-center text-sm font-semibold text-indigo-600">¿Ya tienes cuenta? Ingresa</Link>
+                          </form>
+                        ) : (
+                          <IzipayCardForm
+                            plan={selectedPlan.name}
+                            billing="mensual"
+                            businessName={formData.businessName || undefined}
+                            onResult={(result) => {
+                              if (result.status === 'Rechazado') {
+                                alert('El banco no aprobó el pago. Puedes intentar con otra tarjeta o pagar con Yape o Plin.');
+                                return;
+                              }
+                              if (result.status === 'Aprobado') {
+                                gaTrack('purchase', { currency: 'PEN', value: result.amount, plan: result.plan, transaction_id: result.orderId });
+                                setPaidHow('card');
+                              } else {
+                                setPaidHow('card-wait');
+                              }
+                              setStep('success');
+                            }}
+                          />
+                        )}
+                      </div>
+                    ) : (
                     <>
                       {paymentSettings.configured ? (
                         <div className="text-center mb-8">
@@ -398,6 +478,7 @@ export default function Checkout() {
                         </button>
                       </div>
                     </>
+                    )}
                   </div>
                 </div>
               </motion.div>
@@ -499,12 +580,18 @@ export default function Checkout() {
                   </div>
                 </div>
                 
-                <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight mb-4">Cuenta Creada</h2>
+                <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight mb-4">
+                  {paidHow === 'card' ? 'Pago confirmado' : paidHow === 'card-wait' ? 'Estamos confirmando tu pago' : 'Cuenta Creada'}
+                </h2>
                 
                 <div className="bg-slate-50 border border-slate-100 p-6 rounded-2xl mb-8 text-left max-w-sm mx-auto">
                    <div className="flex justify-between mb-2">
                      <span className="text-slate-500 font-medium">Estado:</span>
-                     <span className="font-bold text-amber-600 bg-amber-100 px-2 py-0.5 rounded text-xs uppercase tracking-wider">Pendiente</span>
+                     {paidHow === 'card' ? (
+                       <span className="font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded text-xs uppercase tracking-wider">Activa</span>
+                     ) : (
+                       <span className="font-bold text-amber-600 bg-amber-100 px-2 py-0.5 rounded text-xs uppercase tracking-wider">Pendiente</span>
+                     )}
                    </div>
                    <div className="flex justify-between mb-2">
                      <span className="text-slate-500 font-medium">Empresa:</span>
@@ -512,12 +599,20 @@ export default function Checkout() {
                    </div>
                    <div className="flex justify-between">
                      <span className="text-slate-500 font-medium">Suscripción:</span>
-                     <span className="font-bold text-slate-400">No activa (Bloqueada)</span>
+                     <span className={`font-bold ${paidHow === 'card' ? 'text-emerald-700' : 'text-slate-400'}`}>
+                       {paidHow === 'card' ? `Plan ${selectedPlan.name}` : 'No activa (Bloqueada)'}
+                     </span>
                    </div>
                 </div>
 
                 <p className="text-slate-600 mb-8 max-w-md mx-auto leading-relaxed">
-                  Hemos recibido tu comprobante de pago. Nuestro equipo lo está verificando y <strong>activará tu cuenta en breve</strong>. Recibirás una notificación por correo y WhatsApp cuando esté listo.
+                  {paidHow === 'card' ? (
+                    <>Izipay confirmó tu pago. Tu plan ya está activo. Si aún no creaste tu negocio, el siguiente paso es dejarlo listo en el panel.</>
+                  ) : paidHow === 'card-wait' ? (
+                    <>Recibimos la respuesta del banco. Activamos el plan solo cuando Izipay confirma que el pago quedó como pagado. Si el cargo se realizó, no hace falta que subas un voucher.</>
+                  ) : (
+                    <>Hemos recibido tu comprobante de pago. Nuestro equipo lo está verificando y <strong>activará tu cuenta en breve</strong>. Recibirás una notificación por correo y WhatsApp cuando esté listo.</>
+                  )}
                 </p>
 
                 <Link 

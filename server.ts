@@ -17,6 +17,15 @@ import { createLoyalty, memoryStore, supabaseStore, DEFAULT_PLANS } from "./serv
 import { createWallet } from "./server/wallet";
 import { createGeo } from "./server/geo";
 import { tierInfo, sanitizeTiers } from "./server/loyaltyCore";
+import {
+  SUBSCRIPTION_PLAN_PRICES,
+  annualDiscountFromEnv,
+  computeSubscriptionAmount as computePlanAmount,
+  subscriptionEndsOn,
+} from "./src/lib/subscriptionPricing";
+import { claimPaidRecord, companyPatchFromCardPayment, markUnpaidRecord, resolveIzipayConfig, type CardPaymentRecord } from "./server/izipayCore";
+import { dbActivateCompany, dbAttachUnlinkedCardPayment, dbClaimCardPayment, dbFindCardPayment, dbInsertCardPayment, dbMarkCardUnpaid, dbRevertCardClaim } from "./server/izipayDb";
+import { mountIzipay } from "./server/izipayRoutes";
 
 const isProduction = process.env.NODE_ENV === "production";
 const requiredServerEnv = ["SUPABASE_URL", "SUPABASE_ANON_KEY"];
@@ -232,6 +241,7 @@ async function startServer() {
   const PORT = Number(process.env.PORT || 3000);
 
   app.use(express.json({ limit: '50mb' }));
+  app.use(express.urlencoded({ extended: false, limit: '1mb' }));
   // JSON mal formado -> 400 en JSON (no la página HTML de error de Express).
   app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) {
@@ -262,16 +272,16 @@ async function startServer() {
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'", "https://www.googletagmanager.com", "https://connect.facebook.net", "https://static.cloudflareinsights.com", "https://www.clarity.ms", "https://*.clarity.ms"],
+        scriptSrc: ["'self'", "'unsafe-inline'", "https://www.googletagmanager.com", "https://connect.facebook.net", "https://static.cloudflareinsights.com", "https://www.clarity.ms", "https://*.clarity.ms", "https://static.micuentaweb.pe", "https://api.micuentaweb.pe"],
         styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
         fontSrc: ["'self'", "https://fonts.gstatic.com"],
-        imgSrc: ["'self'", "data:", "blob:", "https://*.supabase.co", "https://api.dicebear.com", "https://www.facebook.com", "https://www.google-analytics.com", "https://*.google-analytics.com", "https://www.googletagmanager.com", "https://*.clarity.ms", "https://c.bing.com"],
-        connectSrc: ["'self'", "https://*.supabase.co", "wss://*.supabase.co", "https://cloudflareinsights.com", "https://www.google-analytics.com", "https://*.google-analytics.com", "https://*.analytics.google.com", "https://www.googletagmanager.com", "https://www.facebook.com", "https://connect.facebook.net", "https://*.clarity.ms", "https://c.bing.com"],
+        imgSrc: ["'self'", "data:", "blob:", "https://*.supabase.co", "https://api.dicebear.com", "https://www.facebook.com", "https://www.google-analytics.com", "https://*.google-analytics.com", "https://www.googletagmanager.com", "https://*.clarity.ms", "https://c.bing.com", "https://static.micuentaweb.pe"],
+        connectSrc: ["'self'", "https://*.supabase.co", "wss://*.supabase.co", "https://cloudflareinsights.com", "https://www.google-analytics.com", "https://*.google-analytics.com", "https://*.analytics.google.com", "https://www.googletagmanager.com", "https://www.facebook.com", "https://connect.facebook.net", "https://*.clarity.ms", "https://c.bing.com", "https://static.micuentaweb.pe", "https://api.micuentaweb.pe", "https://secure.micuentaweb.pe"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
-        formAction: ["'self'"],
+        formAction: ["'self'", "https://api.micuentaweb.pe", "https://secure.micuentaweb.pe"],
         frameAncestors: ["'none'"],
-        frameSrc: ["'self'", "https://www.googletagmanager.com"],
+        frameSrc: ["'self'", "https://www.googletagmanager.com", "https://static.micuentaweb.pe", "https://api.micuentaweb.pe", "https://secure.micuentaweb.pe"],
       },
     },
     crossOriginEmbedderPolicy: false,
@@ -338,27 +348,11 @@ const superAdminPassword = process.env.SUPERADMIN_PASSWORD || "";
 const superAdminSessionSecret = process.env.SUPERADMIN_SESSION_SECRET || "";
 const superAdminCookieName = "wowsmart_sa";
 
-// Precios oficiales de los planes de suscripción, espejo de PLAN_DETAILS en
-// src/pages/Checkout.tsx. Vive aquí (no solo en el frontend) porque el monto
-// del comprobante de pago se recalcula en servidor — nunca confiamos en el
-// `amount` que manda el navegador, para que nadie pueda enviar un monto
-// menor al aprobar su comprobante.
-// ⚠️ Si cambias un precio en Checkout.tsx, cámbialo también aquí.
-const IGV_RATE_SERVER = 0.18;
-const SUBSCRIPTION_PLAN_PRICES: Record<string, number> = {
-  "Emprendedor": 15,
-  "Negocio Pequeño": 39,
-  "Empresa": 79,
-};
-// Plan anual: 12 meses con descuento de fidelidad (se cobra una sola vez).
-const ANNUAL_DISCOUNT_PCT = Math.min(50, Math.max(0, Number(process.env.ANNUAL_DISCOUNT_PCT || 20)));
-const computeSubscriptionAmount = (planName: string, months = 1): number | null => {
-  const monthly = SUBSCRIPTION_PLAN_PRICES[planName];
-  if (monthly === undefined) return null;
-  const basePrice = months === 12 ? Math.round(monthly * 12 * (1 - ANNUAL_DISCOUNT_PCT / 100) * 100) / 100 : monthly;
-  const igv = Math.round(basePrice * IGV_RATE_SERVER * 100) / 100;
-  return Math.round((basePrice + igv) * 100) / 100;
-};
+// Precios oficiales en src/lib/subscriptionPricing.ts. El monto del comprobante
+// y el cobro con tarjeta se recalculan aquí: nunca se usa el amount del navegador.
+const ANNUAL_DISCOUNT_PCT = annualDiscountFromEnv(process.env.ANNUAL_DISCOUNT_PCT);
+const computeSubscriptionAmount = (planName: string, months = 1): number | null =>
+  computePlanAmount(planName, months, ANNUAL_DISCOUNT_PCT);
 
 // Protección contra fuerza bruta: máximo 5 intentos de login por IP cada
 // 15 minutos. No cuenta los intentos exitosos, solo los fallidos, para no
@@ -1004,6 +998,8 @@ const authMiddleware = async (req: express.Request, res: express.Response, next:
     req.path.startsWith('/catalog') ||
     req.path.startsWith('/superadmin') ||
     req.path === '/payment-settings' ||
+    req.path === '/izipay/config' ||
+    req.path === '/izipay/ipn' ||
     req.path === '/approve-subscription' ||
     req.path === '/complaints' ||
     (req.method === 'POST' && req.path === '/track') ||
@@ -1053,6 +1049,7 @@ const isBillingRoute = (path: string) => (
   matchesPath(path, '/subscription-payments') ||
   matchesPath(path, '/support-tickets') ||
   matchesPath(path, '/renewal') ||
+  matchesPath(path, '/izipay') ||
   matchesPath(path, '/growth') ||
   matchesPath(path, '/loyalty')
 );
@@ -1476,7 +1473,7 @@ const subscriptionGuard = async (req: express.Request, res: express.Response, ne
 
     if (error) return res.status(500).json({ error: error.message });
 
-    const pagos = (data || []).map((row: any) => ({
+    const pagos = (data || []).filter((row: any) => row.payment_method !== 'Tarjeta').map((row: any) => ({
       id: row.id,
       businessName: row.business_name,
       email: row.email,
@@ -1516,11 +1513,12 @@ const subscriptionGuard = async (req: express.Request, res: express.Response, ne
       .single();
 
     if (fetchError || !payment) return res.status(404).json({ error: "Pago no encontrado" });
+    if (payment.payment_method === 'Tarjeta') {
+      return res.status(409).json({ error: 'Los pagos con tarjeta los confirma Izipay. No se aprueban a mano.' });
+    }
 
     const periodMonths = Number(payment.period_months) === 12 || /^ANUAL/.test(String(payment.reference || '')) ? 12 : 1;
-    const vencimiento = new Date();
-    if (periodMonths === 12) vencimiento.setFullYear(vencimiento.getFullYear() + 1);
-    else vencimiento.setDate(vencimiento.getDate() + 30);
+    const nuevaFecha = subscriptionEndsOn(periodMonths);
 
     let companyId = payment.company_id;
 
@@ -1530,7 +1528,7 @@ const subscriptionGuard = async (req: express.Request, res: express.Response, ne
         .update({
           plan: payment.plan,
           subscription_status: "Activa",
-          subscription_ends_at: vencimiento.toISOString().split("T")[0],
+          subscription_ends_at: nuevaFecha,
         })
         .eq("id", companyId);
     } else if (payment.user_id) {
@@ -1550,7 +1548,7 @@ const subscriptionGuard = async (req: express.Request, res: express.Response, ne
           .update({
             plan: payment.plan,
             subscription_status: "Activa",
-            subscription_ends_at: vencimiento.toISOString().split("T")[0],
+            subscription_ends_at: nuevaFecha,
           })
           .eq("id", companyId);
       }
@@ -1573,7 +1571,7 @@ const subscriptionGuard = async (req: express.Request, res: express.Response, ne
       "subscription_payment",
       req.params.id,
       payment.business_name,
-      `Pago de S/ ${payment.amount} (${payment.plan}${periodMonths === 12 ? ', anual' : ''}) aprobado. Suscripción activada hasta ${vencimiento.toISOString().split("T")[0]}.`,
+      `Pago de S/ ${payment.amount} (${payment.plan}${periodMonths === 12 ? ', anual' : ''}) aprobado. Suscripción activada hasta ${nuevaFecha}.`,
     );
 
     if (resend && payment.email) {
@@ -1844,7 +1842,7 @@ const subscriptionGuard = async (req: express.Request, res: express.Response, ne
         .eq("status", "Aprobado")
         .gte("created_at", startOfLastMonth.toISOString())
         .lt("created_at", startOfThisMonth.toISOString()),
-      client.from("subscription_payments").select("id", { count: "exact", head: true }).eq("status", "Pendiente"),
+      client.from("subscription_payments").select("id", { count: "exact", head: true }).eq("status", "Pendiente").or("payment_method.is.null,payment_method.neq.Tarjeta"),
     ]);
 
     if (companiesResult.error) return res.status(500).json({ error: companiesResult.error.message });
@@ -2926,7 +2924,7 @@ const subscriptionGuard = async (req: express.Request, res: express.Response, ne
       w.from('catalog_events').select('company_id,type,created_at').gte('created_at', since).limit(50000),
       w.from('orders').select('company_id,total,created_at,type').gte('created_at', since).limit(50000),
       w.from('products').select('company_id').limit(50000),
-      w.from('subscription_payments').select('id', { count: 'exact', head: true }).eq('status', 'Pendiente'),
+      w.from('subscription_payments').select('id', { count: 'exact', head: true }).eq('status', 'Pendiente').or('payment_method.is.null,payment_method.neq.Tarjeta'),
     ]);
     const companies = cRes.data || []; const pays = pRes.data || []; const events = eRes.data || []; const orders = oRes.data || [];
     const withProducts = new Set((prodRes.data || []).map((p: any) => p.company_id));
@@ -3039,6 +3037,125 @@ const subscriptionGuard = async (req: express.Request, res: express.Response, ne
   });
 
   
+  // Tarjeta (Izipay) para la suscripción de WowSmart. Yape/Plin siguen por voucher.
+  const cardPayments = new Map<string, CardPaymentRecord>();
+  const izipayConfig = resolveIzipayConfig(process.env);
+  const izipayClient = () => supabaseAdmin || supabase;
+
+  const grantCardSubscription = async (payment: CardPaymentRecord, endsAt: string) => {
+    const patch = companyPatchFromCardPayment({ ...payment, appliedEndsAt: endsAt });
+    if (!useSupabaseDb) {
+      const company = db.companies.find((c: any) => c.id === payment.companyId || (payment.userId && c.userId === payment.userId));
+      if (company) {
+        company.plan = patch.plan;
+        company.subscriptionStatus = patch.subscriptionStatus;
+        company.subscriptionEndsAt = patch.subscriptionEndsAt;
+        payment.companyId = company.id;
+      }
+      return;
+    }
+    const client = izipayClient();
+    if (!client) throw new Error('Supabase is not configured');
+    const companyId = await dbActivateCompany(client, payment, patch.subscriptionEndsAt);
+    if (companyId) payment.companyId = companyId;
+  };
+
+  const attachCardPaymentToNewCompany = async (userId: string, companyId: string) => {
+    if (!useSupabaseDb) {
+      const paid = [...cardPayments.values()].reverse().find(p => p.userId === userId && p.status === 'Aprobado' && !p.companyId);
+      if (!paid) return null;
+      const patch = companyPatchFromCardPayment(paid);
+      paid.companyId = companyId;
+      return patch;
+    }
+    const client = izipayClient();
+    if (!client) return null;
+    try { return await dbAttachUnlinkedCardPayment(client, userId, companyId); }
+    catch { return null; }
+  };
+
+  mountIzipay(app, {
+    config: izipayConfig,
+    annualDiscountPct: ANNUAL_DISCOUNT_PCT,
+    getPayer: async (req) => {
+      const user = (req as any).user;
+      if (!user?.id) return null;
+      if (!useSupabaseDb) {
+        const company = db.companies.find((c: any) => c.userId === user.id);
+        return { userId: user.id, email: user.email || '', companyId: company?.id || null, businessName: company?.name || '' };
+      }
+      const client = supabaseAdmin || getRequestSupabase(req);
+      if (!client) return { userId: user.id, email: user.email || '', companyId: null, businessName: '' };
+      const { data } = await client.from('companies').select('id,name').eq('user_id', user.id).order('created_at', { ascending: false }).limit(1).maybeSingle();
+      return { userId: user.id, email: user.email || '', companyId: data?.id || null, businessName: data?.name || '' };
+    },
+    insertPending: async (record) => {
+      if (!useSupabaseDb) {
+        cardPayments.set(record.orderId, record);
+        return record;
+      }
+      const client = izipayClient();
+      if (!client) throw new Error('Supabase is not configured');
+      return dbInsertCardPayment(client, record);
+    },
+    findByOrderId: async (orderId) => {
+      if (!useSupabaseDb) return cardPayments.get(orderId) || null;
+      const client = izipayClient();
+      if (!client) throw new Error('Supabase is not configured');
+      return dbFindCardPayment(client, orderId);
+    },
+    claimPaid: async (orderId, patch) => {
+      if (!useSupabaseDb) {
+        const row = cardPayments.get(orderId);
+        if (!row) return { claimed: false, payment: null };
+        const next = claimPaidRecord(row, patch.endsAt, patch.uuid);
+        cardPayments.set(orderId, next.record);
+        return { claimed: next.claimed, payment: next.record };
+      }
+      const client = izipayClient();
+      if (!client) throw new Error('Supabase is not configured');
+      return dbClaimCardPayment(client, orderId, patch);
+    },
+    markUnpaid: async (orderId) => {
+      if (!useSupabaseDb) {
+        const row = cardPayments.get(orderId);
+        if (row) cardPayments.set(orderId, markUnpaidRecord(row));
+        return;
+      }
+      const client = izipayClient();
+      if (!client) throw new Error('Supabase is not configured');
+      await dbMarkCardUnpaid(client, orderId);
+    },
+    revertClaim: async (orderId) => {
+      if (!useSupabaseDb) {
+        const row = cardPayments.get(orderId);
+        if (row) cardPayments.set(orderId, { ...row, status: 'Pendiente', appliedEndsAt: null, izipayUuid: null });
+        return;
+      }
+      const client = izipayClient();
+      if (!client) throw new Error('Supabase is not configured');
+      await dbRevertCardClaim(client, orderId);
+    },
+    activateCompany: grantCardSubscription,
+    notifyPaid: async (payment) => {
+      await logSuperAdminAction(
+        'IZIPAY_PAGO',
+        'subscription_payment',
+        payment.orderId,
+        payment.businessName,
+        `Pago con tarjeta de S/ ${payment.amountSoles} (${payment.plan}${payment.months === 12 ? ', anual' : ''}) confirmado por Izipay. Suscripción activa hasta ${payment.appliedEndsAt}.`,
+      );
+      if (resend && payment.email) {
+        await resend.emails.send({
+          from: MAIL_FROM,
+          to: [payment.email],
+          subject: 'Tu pago con tarjeta en WowSmart fue confirmado',
+          html: `<div style="font-family:sans-serif;max-width:560px;margin:auto"><h2 style="color:#4f46e5">Pago confirmado</h2><p>Izipay confirmó tu pago del plan <b>${payment.plan}</b> por S/ ${payment.amountSoles}. Tu suscripción está activa hasta el ${payment.appliedEndsAt}.</p><p><a href="${publicBaseUrl}/dashboard">Ir a mi panel</a></p></div>`,
+        });
+      }
+    },
+  });
+
   app.post("/api/onboarding", async (req, res) => {
     let user = (req as any).user;
     if (!user) return res.status(401).json({ error: "Unauthorized" });
@@ -3117,9 +3234,21 @@ const subscriptionGuard = async (req: express.Request, res: express.Response, ne
           }
         } catch (e) { console.warn('[onboarding] referido no registrado'); }
       }
+      const linked = await attachCardPaymentToNewCompany(user.id, data.id);
+      if (linked) {
+        data.plan = linked.plan;
+        data.subscription_status = linked.subscriptionStatus;
+        data.subscription_ends_at = linked.subscriptionEndsAt;
+      }
       return res.json(toCompany(data));
     }
 
+    const linkedLocal = await attachCardPaymentToNewCompany(user.id, company.id);
+    if (linkedLocal) {
+      company.plan = linkedLocal.plan;
+      company.subscriptionStatus = linkedLocal.subscriptionStatus;
+      company.subscriptionEndsAt = linkedLocal.subscriptionEndsAt;
+    }
     db.companies.push(company as any);
     templateProducts.forEach((p: any, i: number) => db.products.push({ id: `${Date.now()}${i}`, companyId: company.id, ...p }));
     res.json(company);

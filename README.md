@@ -41,6 +41,23 @@ En produccion estas variables son obligatorias:
 - `SUPERADMIN_PASSWORD`
 - `SUPERADMIN_SESSION_SECRET`
 
+## Pago con tarjeta (Izipay)
+
+La suscripción de WowSmart puede cobrarse con tarjeta además de Yape/Plin. Si faltan las variables, la opción de tarjeta no se muestra.
+
+- `IZIPAY_MODE` — `TEST` (valor por defecto) o `PRODUCTION`. Sin esta variable no se cobra en vivo.
+- `IZIPAY_SHOP_ID` — usuario de la API REST (Back Office → Claves de API REST).
+- `IZIPAY_PASSWORD` — contraseña de test o de producción. Firma el IPN cuando `kr-hash-key` es `password`.
+- `IZIPAY_PUBLIC_KEY` — clave pública. El servidor se la pasa al navegador; no va en el build.
+- `IZIPAY_HMAC_SHA256` — clave HMAC-SHA-256. Firma el retorno del navegador (`kr-hash-key=sha256_hmac`).
+- `IZIPAY_API_URL` y `IZIPAY_SCRIPT_URL` — opcionales. Por defecto son los de `api.micuentaweb.pe` y `static.micuentaweb.pe`.
+
+En el Back Office: Configuración → Reglas de notificación → URL de notificación al final del pago.
+
+La URL es `https://wow-smart.com/api/izipay/ipn` (o el dominio de `PUBLIC_BASE_URL` + `/api/izipay/ipn`).
+
+El plan se activa solo cuando esa notificación trae `orderStatus=PAID` y la firma es válida. Hay que correr `supabase/migrations/20261201000000_izipay_subscription_payments.sql` en el SQL Editor.
+
 Build:
 
 ```bash
