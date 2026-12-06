@@ -36,8 +36,17 @@ describePg('fidelización B1 contra Postgres local', () => {
         subtotal numeric NOT NULL, discount numeric NOT NULL DEFAULT 0, tax numeric NOT NULL DEFAULT 0,
         total numeric NOT NULL, status text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
       );
+      CREATE TABLE public.wallet_passes (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        company_id uuid NOT NULL REFERENCES public.companies(id),
+        customer_id uuid NOT NULL,
+        object_id text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (customer_id)
+      );
     `);
     await psqlFile('supabase/migrations/20261206000000_loyalty_b1_integrity.sql');
+    await psqlFile('supabase/migrations/20261206000100_loyalty_b1_unique_indexes.sql');
     await psql(`
       INSERT INTO companies (id, name, slug) VALUES ('${cid}', 'Pilot', 'pilot');
       INSERT INTO products (id, company_id, name, price, sale_price) VALUES ('${prod}', '${cid}', 'Cafe', 40, 50);
@@ -57,6 +66,8 @@ describePg('fidelización B1 contra Postgres local', () => {
     expect(tables).toBe('3');
     const phoneKey = await psql(`SELECT count(*) FROM pg_constraint WHERE conrelid = 'public.loyalty_customers'::regclass AND contype = 'u'`);
     expect(Number(phoneKey)).toBeGreaterThan(0);
+    const later = await psql(`SELECT count(*) FROM pg_indexes WHERE indexname IN ('loyalty_tx_order_reason_uidx','loyalty_coupons_company_code_uidx','orders_order_code_uidx','loyalty_challenge_once_uidx','wallet_passes_object_id_uidx')`);
+    expect(later).toBe('5');
     await expect(psql(`SET ROLE anon; SELECT count(*) FROM loyalty_customers`)).rejects.toThrow(/permission denied/i);
   });
 

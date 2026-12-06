@@ -1,8 +1,9 @@
 -- Solo lectura. No modifica datos.
--- Correr en el SQL Editor de Supabase ANTES de aplicar
--- 20261206000000_loyalty_b1_integrity.sql y, sobre todo, antes de
--- loyalty_b1_unique_indexes_after_check.sql.
--- Si alguna consulta de duplicados devuelve filas, no crear ese índice.
+-- Volver a correr en el SQL Editor ANTES de aplicar
+-- 20261206000100_loyalty_b1_unique_indexes.sql.
+-- El 2026-12-05 19:37 (hora de Lima) las consultas de duplicados devolvieron
+-- 0 grupos. Esa cifra puede cambiar. Si alguna devuelve filas, no crear ese índice.
+-- La migración principal (20261206000000) no depende de estos resultados.
 
 -- 1) El UNIQUE de teléfono ya existe. Confirmar que está validado y sin duplicados.
 SELECT conname, convalidated, pg_get_constraintdef(oid) AS definicion

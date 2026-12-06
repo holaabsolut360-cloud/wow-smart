@@ -229,11 +229,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS loyalty_redemptions_order_uidx
   ON public.loyalty_redemptions (order_id);
 CREATE UNIQUE INDEX IF NOT EXISTS loyalty_coupon_holds_order_uidx
   ON public.loyalty_coupon_holds (order_id);
--- UNIQUE (order_id, reason), UNIQUE (company_id, code) y UNIQUE de retos
--- NO van aquí. Pueden chocar con datos ya cargados. Están en
--- supabase/diagnostics/loyalty_b1_unique_indexes_after_check.sql
--- junto al SELECT que hay que mirar antes. La idempotencia de B1, mientras
--- tanto, la sostiene el candado de fila (pedido y cliente), no ese índice.
+-- UNIQUE (order_id, reason), (company_id, code), order_code, retos y
+-- wallet_passes.object_id van en la migración posterior
+-- 20261206000100_loyalty_b1_unique_indexes.sql.
+-- Hay que volver a correr el SELECT de duplicados antes de aplicarla:
+-- las cifras de producción pueden cambiar. No se repite el UNIQUE de teléfono.
 
 -- ---------------------------------------------------------------------------
 -- RLS: sin políticas para anon/authenticated (denegado por defecto).
