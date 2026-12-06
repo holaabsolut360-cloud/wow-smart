@@ -1,0 +1,8 @@
+-- Este archivo ya no es el lugar de los índices.
+-- Los CREATE UNIQUE INDEX pasaron a la migración posterior
+-- supabase/migrations/20261206000100_loyalty_b1_unique_indexes.sql.
+--
+-- Antes de aplicarla, volver a ejecutar loyalty_b1_readonly.sql.
+-- El 2026-12-05 19:37 (Lima) las consultas 3 a 7 devolvieron 0 grupos.
+-- Si para cuando se aplique alguna devuelve filas, no crear ese índice.
+-- No se repite el UNIQUE de teléfono.
