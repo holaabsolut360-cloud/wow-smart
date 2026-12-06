@@ -123,6 +123,7 @@ export function OrdersTab({ company }: OrdersTabProps) {
                         <option value="Pagado">Pagado</option>
                         <option value="Enviado">Enviado</option>
                         <option value="Entregado">Entregado</option>
+                        <option value="Cancelado">Cancelado</option>
                       </select>
                     </div>
                   </div>

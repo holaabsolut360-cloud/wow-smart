@@ -2734,7 +2734,7 @@ const subscriptionGuard = async (req: express.Request, res: express.Response, ne
   const sbCompany = (c: any) => c && ({ id: c.id, name: c.name, slug: c.slug, plan: c.plan, status: computeSubscriptionStatus(c.subscription_status, c.subscription_ends_at), logo: c.logo, color: c.color });
   const loyaltyCompanyCols = 'id,name,slug,plan,subscription_status,subscription_ends_at,logo,color';
   const toSnakeOrder = (o: any) => o && ({ id: String(o.id), company_id: String(o.companyId), total: o.total, subtotal: o.subtotal, discount: o.discount, status: o.status,
-    order_code: o.order_code, loyalty_phone: o.loyalty_phone, loyalty_status: o.loyalty_status, reward_id: o.reward_id, reward_points: o.reward_points, created_at: o.createdAt });
+    items: o.items || [], order_code: o.order_code, loyalty_phone: o.loyalty_phone, loyalty_status: o.loyalty_status, reward_id: o.reward_id, reward_points: o.reward_points, created_at: o.createdAt });
   let geoPointsHook: ((cid: string, cu: any) => void) | null = null;
   const loyalty = createLoyalty({
     onPointsChange: (cid, cu) => geoPointsHook?.(cid, cu),
@@ -2772,6 +2772,15 @@ const subscriptionGuard = async (req: express.Request, res: express.Response, ne
     track: async (companyId, type) => {
       if (!useSupabaseDb) { (memStore.data.catalog_events ||= []).push({ company_id: companyId, type, created_at: new Date().toISOString() }); return; }
       try { await supabaseAdmin?.from('catalog_events').insert({ company_id: companyId, type }); } catch {}
+    },
+    rpc: supabaseAdmin ? async (fn, args) => {
+      const { data, error } = await supabaseAdmin.rpc(fn, args);
+      if (error) throw new Error(error.message);
+      return data;
+    } : undefined,
+    listProducts: async (companyId) => {
+      if (useSupabaseDb) return [];
+      return db.products.filter((p: any) => String(p.companyId) === String(companyId)).map((p: any) => ({ id: String(p.id), price: p.price, sale_price: p.salePrice ?? null }));
     },
   });
   loyalty.register(app, rateLimit);
@@ -3792,14 +3801,17 @@ const subscriptionGuard = async (req: express.Request, res: express.Response, ne
       // Inserción sin .select(): el visitante anónimo no tiene permiso de lectura.
       const orderRow: any = stripUndefined(fromOrder(body));
       if (body.frequentOptIn) orderRow.frequent_opt_in = true;
-      const loy = isPublicOrder ? await loyalty.onPublicOrder(body) : { columns: {}, info: null };
-      orderRow.id = crypto.randomUUID();
+      const orderId = crypto.randomUUID();
+      const loy = isPublicOrder ? await loyalty.onPublicOrder(body, orderId) : { columns: {}, info: null, reserved: false };
+      orderRow.id = orderId;
       Object.assign(orderRow, loy.columns);
       let { error } = await client.from("orders").insert(orderRow);
+      let strippedLoyalty = false;
       if (error && /order_code|loyalty_|reward_/i.test(error.message || '')) {
-        // La base aún no tiene las columnas de v5.sql: se guarda sin fidelización.
-        for (const k of Object.keys(loy.columns)) delete orderRow[k];
-        loy.info = null; (loy.columns as any) = {};
+        // La base aún no tiene las columnas de lealtad: se guarda el pedido y se suelta la reserva.
+        strippedLoyalty = true;
+        for (const k of Object.keys(loy.columns || {})) delete orderRow[k];
+        loy.info = null;
         ({ error } = await client.from("orders").insert(orderRow));
       }
       if (error && /frequent_opt_in/i.test(error.message || '')) {
@@ -3807,18 +3819,20 @@ const subscriptionGuard = async (req: express.Request, res: express.Response, ne
         ({ error } = await client.from("orders").insert(orderRow));
       }
       if (error && body.status === 'Nuevo' && /check|status/i.test(error.message || '')) {
-        // La base aún no tiene el estado "Nuevo" (falta v3.sql): se guarda como Pendiente.
         ({ error } = await client.from("orders").insert({ ...orderRow, status: 'Pendiente' }));
       }
+      if (error || strippedLoyalty) await loyalty.releasePending(orderId);
       if (error) return res.status(500).json({ error: error.message });
       return res.json({ ok: true, status: body.status || 'Pendiente', orderCode: (loy.columns as any).order_code || null, loyalty: loy.info });
     }
 
+    const newOrderId = String((!isPublicOrder && req.body?.id) || Date.now());
+    const loyMem = isPublicOrder ? await loyalty.onPublicOrder({ ...body, companyId: body.companyId }, newOrderId) : { columns: {}, info: null, reserved: false };
     const newOrder = {
-      id: Date.now().toString(),
       createdAt: new Date().toISOString(),
       status: req.body.status || (req.body.paymentProof ? 'Pago por Verificar' : 'Pendiente'),
-      ...req.body
+      ...req.body,
+      id: newOrderId,
     };
     
     // Deduct stock and ingredients
@@ -3842,7 +3856,6 @@ const subscriptionGuard = async (req: express.Request, res: express.Response, ne
       });
     }
 
-    const loyMem = isPublicOrder ? await loyalty.onPublicOrder(body) : { columns: {}, info: null };
     Object.assign(newOrder, loyMem.columns);
     db.orders.unshift(newOrder); // Add to beginning
     res.json({ ...newOrder, orderCode: (loyMem.columns as any).order_code || null, loyalty: loyMem.info });
