@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Link } from 'react-router-dom';
+import { useDocumentMeta } from '../seo/useDocumentMeta';
 import { PlatformMetrics, ReferralsAdmin } from '../components/superadmin/PlatformMetrics';
 import { 
   LayoutDashboard, 
@@ -30,6 +31,7 @@ import {
 } from 'lucide-react';
 
 export default function SuperAdmin() {
+  useDocumentMeta({ title: 'Administración | WowSmart', canonicalPath: '/superadmin', robots: 'noindex,nofollow' });
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authChecking, setAuthChecking] = useState(true);
   const [isSubmittingLogin, setIsSubmittingLogin] = useState(false);

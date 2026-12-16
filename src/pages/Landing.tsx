@@ -1,10 +1,23 @@
 import { Link } from "react-router-dom";
-import { CheckCircle, LayoutDashboard, ShoppingBag, Zap, ShoppingCart, ChevronDown, Phone, Mail, MapPin } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import Logo from '../components/Logo';
 import { DEMO_CATALOG_SLUG } from '../config/site';
 import PricingTable from '../components/PricingTable';
+import { SiteFooter } from '../components/SiteChrome';
+import { PRODUCT_LINKS, RUBRO_LINKS } from '../content/links';
+import { HOME_FAQS } from '../content/homeFaqs';
+import { findSeoPage } from '../seo/pages';
+import { useDocumentMeta } from '../seo/useDocumentMeta';
+
+const homeSeo = findSeoPage('/')!;
 
 export default function Landing() {
+  useDocumentMeta({
+    title: homeSeo.title,
+    description: homeSeo.description,
+    canonicalPath: '/',
+    robots: 'index,follow',
+  });
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 font-sans flex flex-col selection:bg-indigo-200">
       {/* Navbar */}
@@ -14,6 +27,7 @@ export default function Landing() {
         </div>
         <div className="flex items-center gap-4 md:gap-8 text-sm font-medium text-slate-600">
           <a href="#planes" className="hidden md:block hover:text-indigo-600 transition-colors">Planes</a>
+          <Link to="/precios" className="hover:text-indigo-600 transition-colors">Precios</Link>
           <a href="#demo" className="hidden md:block hover:text-indigo-600 transition-colors">Demo</a>
           <Link to="/auth" className="font-semibold text-slate-700 hover:text-indigo-600 transition-colors">Ingresar</Link>
           <Link to="/auth?mode=register&trial=true" className="bg-indigo-600 text-white px-4 md:px-5 py-2.5 rounded-full hover:bg-indigo-700 transition-colors shadow-sm">
@@ -26,14 +40,15 @@ export default function Landing() {
       <main className="flex-grow flex flex-col items-center justify-center p-6 md:p-10">
         <section className="text-center max-w-3xl mb-16 mt-10">
           <h1 className="text-[2.1rem] leading-[1.15] md:text-5xl lg:text-6xl font-black text-slate-900 mb-6 tracking-tight md:leading-tight">
-            Escala tu negocio con{' '}
-            <span className="bg-gradient-to-r from-indigo-600 to-fuchsia-500 bg-clip-text text-transparent">catálogos digitales inteligentes</span>
+            Sistema de punto de venta y{' '}
+            <span className="bg-gradient-to-r from-indigo-600 to-fuchsia-500 bg-clip-text text-transparent">catálogo digital</span> para tu negocio
           </h1>
           <p
-            className="text-lg md:text-xl text-slate-600 max-w-2xl mx-auto mb-10"
+            className="text-lg md:text-xl text-slate-600 max-w-2xl mx-auto mb-6"
           >
-            Crea tu propia tienda, agrega productos, recibe pedidos directo a tu WhatsApp y escala tus ventas. Todo en un solo lugar.
+            Para bodegas, minimarkets, restaurantes, ferreterías y tiendas de ropa en Perú. Arma tu tienda online, recibe pedidos por WhatsApp y, con el plan que corresponde, registra ventas, inventario y cobros con Yape o Plin.
           </p>
+          <p className="text-sm font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-full px-4 py-2 mb-8 inline-block">15 días gratis, sin tarjeta</p>
           <div
             className="flex flex-col sm:flex-row justify-center gap-3 sm:gap-4"
           >
@@ -43,6 +58,28 @@ export default function Landing() {
             <a href="#demo" className="px-8 py-3.5 rounded-xl border-2 border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50 font-semibold transition-colors">
               Ver demo
             </a>
+          </div>
+        </section>
+
+        <section className="w-full max-w-5xl mb-16 px-4" aria-label="Funciones">
+          <h2 className="text-2xl md:text-3xl font-extrabold text-slate-900 text-center mb-6">Qué puedes hacer con WowSmart</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {PRODUCT_LINKS.filter(link => link.href !== '/precios' && link.href !== '/blog').map(link => (
+              <Link key={link.href} to={link.href} className="bg-white border border-slate-200 rounded-2xl px-4 py-4 font-bold text-slate-800 hover:border-indigo-300 hover:text-indigo-700 shadow-sm">
+                {link.label}
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        <section className="w-full max-w-5xl mb-16 px-4" aria-label="Tipos de negocio">
+          <h2 className="text-2xl md:text-3xl font-extrabold text-slate-900 text-center mb-6">Para tu tipo de negocio</h2>
+          <div className="flex flex-wrap justify-center gap-2">
+            {RUBRO_LINKS.map(link => (
+              <Link key={link.href} to={link.href} className="px-4 py-2 rounded-full bg-white border border-slate-200 text-sm font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700">
+                {link.label}
+              </Link>
+            ))}
           </div>
         </section>
 
@@ -94,6 +131,9 @@ export default function Landing() {
 
         {/* Pricing Grid */}
         <PricingTable />
+        <p className="text-sm text-slate-500 text-center max-w-2xl mx-auto px-4 -mt-8 mb-10">
+          Los precios no incluyen IGV (18%). Con IGV: Emprendedor S/ 17.70, Negocio Pequeño S/ 46.02 y Empresa S/ 93.22 al mes.
+        </p>
 
         {/* Comparativa de planes */}
         <section className="w-full max-w-4xl mb-10 px-4">
@@ -203,7 +243,7 @@ export default function Landing() {
                 q: "¿Los precios de los planes cambian según el país?",
                 a: "Los precios mostrados están adaptados a la moneda local (Soles). Si te encuentras en otro país, el cobro se realizará en dólares estadounidenses según el tipo de cambio de tu banco."
               }
-            ].map((faq, i) => (
+            ].concat(HOME_FAQS).map((faq, i) => (
               <details key={i} className="group bg-white rounded-2xl border border-slate-200 p-6 shadow-sm open:border-indigo-300 transition-colors">
                 <summary className="flex items-center justify-between font-bold cursor-pointer list-none text-slate-800 text-lg hover:text-indigo-600 transition-colors gap-4">
                   {faq.q}
@@ -220,38 +260,7 @@ export default function Landing() {
         </section>
       </main>
 
-      {/* Footer */}
-      <footer className="bg-[#0b0014] text-slate-300 py-12 px-6 md:px-10 flex-shrink-0">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row justify-center md:justify-around gap-10">
-          <div>
-            <h3 className="text-fuchsia-500 font-bold text-lg mb-4">Enlaces Legales</h3>
-            <ul className="space-y-3 text-sm">
-              <li><Link to="/terminos" className="hover:text-fuchsia-400 transition-colors">Términos y Condiciones</Link></li>
-              <li><Link to="/privacidad" className="hover:text-fuchsia-400 transition-colors">Política de Privacidad</Link></li>
-              <li><Link to="/legal" className="hover:text-fuchsia-400 transition-colors">Aviso Legal</Link></li>
-              <li><Link to="/cookies" className="hover:text-fuchsia-400 transition-colors">Política de Cookies</Link></li>
-              <li><Link to="/reclamaciones" className="hover:text-fuchsia-400 transition-colors">Libro de Reclamaciones</Link></li>
-            </ul>
-          </div>
-          <div>
-            <h3 className="text-fuchsia-500 font-bold text-lg mb-4">Contacto</h3>
-            <ul className="space-y-3 text-sm">
-              <li className="flex items-center gap-2">
-                <Phone className="w-4 h-4 text-slate-400" /> 901 345 791
-              </li>
-              <li className="flex items-center gap-2">
-                <Mail className="w-4 h-4 text-slate-400" /> ventas@wow-smart.com
-              </li>
-              <li className="flex items-center gap-2">
-                <MapPin className="w-4 h-4 text-slate-400" /> Perú, Lima
-              </li>
-            </ul>
-          </div>
-        </div>
-        <div className="max-w-7xl mx-auto mt-12 pt-8 border-t border-white/10 text-center text-xs text-slate-400">
-          Copyright © 2026 ABSOLUT360 WOW SACS | RUC: 20613616978
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

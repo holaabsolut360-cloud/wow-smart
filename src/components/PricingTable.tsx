@@ -1,21 +1,22 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle, MessageCircle } from 'lucide-react';
+import { ANNUAL_DISCOUNT_PCT, PLAN_MONTHLY_PRICES } from '../config/plans';
 
 // Debe coincidir con SUBSCRIPTION_PLAN_PRICES / ANNUAL_DISCOUNT_PCT de server.ts
 // y con GrowthPanel (renovación anual = 12 meses × precio × 0.8, + IGV).
-export const ANNUAL_DISCOUNT_PCT = 20;
+export { ANNUAL_DISCOUNT_PCT };
 export const annualMonthly = (monthly: number) => Math.round(monthly * (1 - ANNUAL_DISCOUNT_PCT / 100) * 100) / 100;
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 
 type Plan = { id: string; name: string; emoji: string; short: string; tagline: string; price: number; ideal: string; perDay?: string; featured?: boolean; features: { t: string; bold?: boolean; isNew?: boolean }[] };
 
 const PLANS: Plan[] = [
-  { id: 'emprendedor', name: 'Emprendedor', emoji: '🚀', short: 'Emprendedor', tagline: 'Empieza a vender por Internet sin complicaciones.', price: 15, ideal: 'Ideal para: Emprendedores y pequeños negocios.',
+  { id: 'emprendedor', name: 'Emprendedor', emoji: '🚀', short: 'Emprendedor', tagline: 'Empieza a vender por Internet sin complicaciones.', price: PLAN_MONTHLY_PRICES.Emprendedor, ideal: 'Ideal para: Emprendedores y pequeños negocios.',
     features: [{ t: 'Tienda online lista en 5 minutos', bold: true }, { t: 'Sin comisiones por venta', bold: true }, { t: 'Hasta 50 productos' }, { t: 'Catálogo Digital' }, { t: 'Pedidos por WhatsApp' }, { t: 'Código QR para compartir' }, { t: 'Gestión básica de clientes' }, { t: 'Personalización básica' }, { t: '1 Usuario' }] },
-  { id: 'negocio', name: 'Negocio Pequeño', emoji: '⭐', short: 'Negocio', tagline: 'Controla las ventas de tu negocio desde un solo lugar.', price: 39, perDay: 'Menos de S/ 1.30 al día', featured: true, ideal: 'Ideal para: tiendas, bodegas, restaurantes y negocios con ventas diarias.',
+  { id: 'negocio', name: 'Negocio Pequeño', emoji: '⭐', short: 'Negocio', tagline: 'Controla las ventas de tu negocio desde un solo lugar.', price: PLAN_MONTHLY_PRICES['Negocio Pequeño'], perDay: 'Menos de S/ 1.30 al día', featured: true, ideal: 'Ideal para: tiendas, bodegas, restaurantes y negocios con ventas diarias.',
     features: [{ t: 'Programa de fidelización (puntos y premios)', bold: true, isNew: true }, { t: 'Tarjeta en Google Wallet', bold: true, isNew: true }, { t: 'Hasta 300 productos' }, { t: 'Punto de Venta (POS)' }, { t: 'Control de Inventario' }, { t: 'Gestión de Clientes (CRM)' }, { t: 'Caja diaria' }, { t: 'Reportes de ventas' }, { t: 'Pagos con Yape y Plin' }, { t: 'Personaliza tu marca' }, { t: 'Hasta 3 usuarios' }] },
-  { id: 'empresa', name: 'Empresa', emoji: '🏢', short: 'Empresa', tagline: 'Automatiza tu empresa y aumenta tus ventas.', price: 79, ideal: 'Ideal para: Empresas que buscan crecer y automatizar sus procesos.',
+  { id: 'empresa', name: 'Empresa', emoji: '🏢', short: 'Empresa', tagline: 'Automatiza tu empresa y aumenta tus ventas.', price: PLAN_MONTHLY_PRICES.Empresa, ideal: 'Ideal para: Empresas que buscan crecer y automatizar sus procesos.',
     features: [{ t: 'Todo lo de Negocio Pequeño, más:', bold: true }, { t: 'Alertas de ofertas al pasar cerca de tu tienda', bold: true, isNew: true }, { t: 'Varias sucursales en el mapa', bold: true, isNew: true }, { t: 'Hasta 700 productos' }, { t: 'Cupones y promociones' }, { t: 'Dominio personalizado' }, { t: 'Multiusuarios' }, { t: 'Reportes avanzados' }, { t: 'Roles y permisos' }, { t: 'Soporte prioritario' }] },
 ];
 

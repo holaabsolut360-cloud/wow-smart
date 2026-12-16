@@ -53,6 +53,23 @@ export function initAnalytics() {
 
 const PIXEL_MAP: Record<string, string> = { sign_up: 'CompleteRegistration', start_trial: 'StartTrial', order_created: 'Lead', purchase: 'Purchase', whatsapp_click: 'Contact', renewal_started: 'InitiateCheckout' };
 
+const trialActivated = new Set<string>();
+
+// Conversión principal prevista para Google Ads. Una vez por negocio,
+// cuando el alta del negocio terminó (no al crear solo el correo).
+export function trackTrialActivated(businessId: string, params: Params = {}) {
+  if (typeof window === 'undefined') return;
+  const id = String(businessId || '').trim();
+  if (!id || trialActivated.has(id)) return;
+  trialActivated.add(id);
+  const key = `ws_trial_activated_${id}`;
+  try {
+    if (localStorage.getItem(key) === '1') return;
+    localStorage.setItem(key, '1');
+  } catch { /* si el navegador bloquea el almacenamiento, igual se envía una vez en esta pestaña */ }
+  track('trial_activated', { trial_days: 15, business_id: id, ...params });
+}
+
 export function track(event: string, params: Params = {}) {
   try {
     window.dataLayer = window.dataLayer || [];

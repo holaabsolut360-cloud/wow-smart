@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import { Settings, Package, LogOut, Download, Plus, Trash2, Edit2, ExternalLink, PlusCircle, BarChart3, ShieldCheck } from "lucide-react";
 import { Company, Product, Expense, Customer, AuditLog, SystemUser, Backup, Ingredient, Debt, DebtPayment, CRMDeal, Supplier, PurchaseOrder, Batch } from "../types";
 import Logo from '../components/Logo';
+import { useDocumentMeta } from '../seo/useDocumentMeta';
 import { PosSystem } from "../components/PosSystem";
 import { CategoriesTab } from '../components/dashboard/CategoriesTab';
 import { CouponsTab } from '../components/dashboard/CouponsTab';
@@ -30,6 +31,7 @@ import { exportToCSV } from "../utils/exportToCSV";
 import { apiClient } from "../services/api";
 
 export default function Dashboard() {
+  useDocumentMeta({ title: 'Panel de tu negocio | WowSmart', canonicalPath: '/dashboard', robots: 'noindex,nofollow' });
   const navigate = useNavigate();
 
   const handleLogout = async (e: React.MouseEvent) => {

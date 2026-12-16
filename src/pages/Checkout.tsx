@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { CheckCircle2, ArrowRight, ArrowLeft, ShieldCheck, CreditCard, Upload, Mail } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { useDocumentMeta } from '../seo/useDocumentMeta';
 
 const PLAN_DETAILS = {
   'emprendedor': {
@@ -56,6 +57,11 @@ type CheckoutStep = 'summary' | 'payment-method' | 'payment-details' | 'register
 export default function Checkout() {
   const { planId } = useParams<{ planId: string }>();
   const navigate = useNavigate();
+  useDocumentMeta({
+    title: 'Pago de suscripción | WowSmart',
+    canonicalPath: planId ? `/checkout/${planId}` : '/checkout',
+    robots: 'noindex,nofollow',
+  });
   
   const selectedPlan = PLAN_DETAILS[(planId as keyof typeof PLAN_DETAILS) || 'negocio'];
 
