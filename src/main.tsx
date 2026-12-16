@@ -3,11 +3,7 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 
-// Fuentes de Google sin bloquear el primer pintado (la CSP no permite onload en línea).
-const fontLink = document.createElement('link');
-fontLink.rel = 'stylesheet';
-fontLink.href = 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@400;500;600;700;800&display=swap';
-document.head.appendChild(fontLink);
+// Las fuentes van en el <head> de index.html. No se vuelven a insertar aquí.
 
 // Solo en desarrollo: sesión simulada para pruebas locales (?mocksession=1). No existe en el build de producción.
 if (import.meta.env.DEV && new URLSearchParams(location.search).has('mocksession')) {

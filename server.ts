@@ -13,6 +13,9 @@ import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import { RUBRO_TEMPLATES, normalizeWhatsapp, isValidWhatsapp } from "./src/config/templates";
 import { DEMO_CATALOG_SLUG } from "./src/config/site";
+import { apexRedirectUrl, demoLocation, loginLocation, registroLocation, searchParamsFrom } from "./src/seo/redirects";
+import { applySeo } from "./src/seo/html";
+import { SITEMAP_PAGES, canonicalUrl, isKnownAppPath, normalizePath, shellSeo } from "./src/seo/pages";
 import { createLoyalty, memoryStore, supabaseStore, DEFAULT_PLANS } from "./server/loyalty";
 import { createWallet } from "./server/wallet";
 import { createGeo } from "./server/geo";
@@ -278,18 +281,34 @@ async function startServer() {
   }));
 
   const publicBaseUrl = (process.env.PUBLIC_BASE_URL || 'https://wow-smart.com').replace(/\/$/, '');
-  // Atajos fáciles de recordar
-  app.get(["/demo", "/demo/"], (_req, res) => res.redirect(302, `/c/${DEMO_CATALOG_SLUG}`));
-  app.get(["/login", "/login/", "/ingresar"], (_req, res) => res.redirect(302, "/auth"));
-  app.get(["/registro", "/registro/", "/registrate"], (_req, res) => res.redirect(302, "/auth?mode=register"));
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    const target = apexRedirectUrl(req.hostname, req.originalUrl);
+    if (target) return res.redirect(301, target);
+    if (req.path.length > 1 && req.path.endsWith('/')) {
+      const stripped = normalizePath(req.path);
+      if (isKnownAppPath(stripped) && !stripped.startsWith('/c/')) {
+        const qs = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+        return res.redirect(301, stripped + qs);
+      }
+    }
+    next();
+  });
+  // Atajos fáciles de recordar. 301 y conservan la query (UTM). /registro fuerza trial=true.
+  const shortcutQuery = (req: express.Request) => searchParamsFrom(req.query as Record<string, unknown>);
+  app.get(["/demo", "/demo/"], (req, res) => res.redirect(301, demoLocation(shortcutQuery(req), DEMO_CATALOG_SLUG)));
+  app.get(["/login", "/login/", "/ingresar"], (req, res) => res.redirect(301, loginLocation(shortcutQuery(req))));
+  app.get(["/registro", "/registro/", "/registrate"], (req, res) => res.redirect(301, registroLocation(shortcutQuery(req))));
+  app.get('/favicon.ico', (_req, res) => res.redirect(301, '/favicon.png'));
 
   app.get("/robots.txt", (_req, res) => {
     res.type("text/plain").send(`User-agent: *\nAllow: /\nDisallow: /dashboard\nDisallow: /superadmin\nDisallow: /checkout\nDisallow: /api/\n\nSitemap: ${publicBaseUrl}/sitemap.xml\n`);
   });
   app.get("/sitemap.xml", (_req, res) => {
-    const pages = ["/", "/auth", "/terminos", "/privacidad", "/legal", "/cookies", "/reclamaciones"];
-    const today = new Date().toISOString().split("T")[0];
-    const urls = pages.map(p => `  <url><loc>${publicBaseUrl}${p}</loc><lastmod>${today}</lastmod></url>`).join("\n");
+    const urls = SITEMAP_PAGES.map(page => {
+      const loc = page.path === '/' ? publicBaseUrl + '/' : publicBaseUrl + page.path;
+      return `  <url><loc>${loc}</loc><lastmod>${page.lastmod}</lastmod></url>`;
+    }).join("\n");
     res.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
   });
 
@@ -4513,15 +4532,47 @@ const subscriptionGuard = async (req: express.Request, res: express.Response, ne
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
+    // El HTML prerenderizado se lee desde disco; no debe quedar como URL pública duplicada.
+    app.use('/prerender', (_req, res) => { res.status(404).type('text').send('Not found'); });
     // Archivos con hash (assets/) se guardan 1 año en caché; imágenes 7 días; index.html nunca.
     app.use('/assets', express.static(path.join(distPath, 'assets'), { index: false, immutable: true, maxAge: '365d', fallthrough: false }));
     app.use(express.static(distPath, { index: false, maxAge: '7d', setHeaders: (res, p) => { if (p.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache'); } }));
-    const fs = await import('fs');
     const analyticsCfg: Record<string, string> = {};
     const idRules: Record<string, RegExp> = { VITE_GA4_ID: /^G-[A-Z0-9]+$/, VITE_GTM_ID: /^GTM-[A-Z0-9]+$/, VITE_META_PIXEL_ID: /^\d{6,20}$/, VITE_CLARITY_ID: /^[a-z0-9]{6,20}$/i };
     for (const [k, re] of Object.entries(idRules)) { const v = String(process.env[k] || '').trim(); if (re.test(v)) analyticsCfg[k] = v; }
-    const indexHtml = fs.readFileSync(path.join(distPath, 'index.html'), 'utf8')
-      .replace('</head>', `<meta name="ws-analytics" content='${JSON.stringify(analyticsCfg)}' />\n</head>`);
+    const withAnalytics = (html: string) => html.includes('name="ws-analytics"')
+      ? html
+      : html.replace('</head>', `<meta name="ws-analytics" content='${JSON.stringify(analyticsCfg)}' />\n</head>`);
+    const shellHtml = withAnalytics(fs.readFileSync(path.join(distPath, 'index.html'), 'utf8'));
+    const prerenderDir = path.join(distPath, 'prerender');
+    let manifest: Record<string, string> = {};
+    try { manifest = JSON.parse(fs.readFileSync(path.join(prerenderDir, 'manifest.json'), 'utf8')); }
+    catch { console.warn('No está dist/prerender. El build debe incluir tsx scripts/prerender.ts.'); }
+    const prerendered = new Map<string, string>();
+    for (const [route, rel] of Object.entries(manifest)) {
+      try { prerendered.set(route, withAnalytics(fs.readFileSync(path.join(prerenderDir, rel), 'utf8'))); } catch { /* esa ruta cae al shell */ }
+    }
+    const notFoundHtml = prerendered.get('/404') || shellHtml;
+    const sendHtml = (res: express.Response, status: number, html: string) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.status(status).type('html').send(html);
+    };
+    const htmlForPath = (pathname: string) => {
+      const pathName = normalizePath(pathname);
+      const baked = prerendered.get(pathName);
+      if (baked && pathName !== '/404') return { status: 200, html: baked };
+      const decided = shellSeo(pathName);
+      const base = decided.status === 404 ? notFoundHtml : shellHtml;
+      return {
+        status: decided.status,
+        html: applySeo(base, {
+          title: decided.seo.title,
+          description: decided.seo.description,
+          canonical: canonicalUrl(pathName),
+          robots: decided.seo.robots,
+        }),
+      };
+    };
     const esc = (v: any) => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const ogCache = new Map<string, { html: string; at: number }>();
     const catalogHtml = async (slug: string) => {
@@ -4534,7 +4585,7 @@ const subscriptionGuard = async (req: express.Request, res: express.Response, ne
       const title = `${data.name} | Catálogo en WowSmart`;
       const desc = data.description || `Mira el catálogo de ${data.name} y haz tu pedido por WhatsApp.`;
       const url = `${publicBaseUrl}/c/${data.slug}`;
-      const html = indexHtml
+      const html = shellHtml
         .replace(/<title>[^<]*<\/title>/, `<title>${esc(title)}</title>`)
         .replace(/(<meta property="og:title" content=")[^"]*/, `$1${esc(title)}`)
         .replace(/(<meta property="og:description" content=")[^"]*/, `$1${esc(desc)}`)
@@ -4544,7 +4595,8 @@ const subscriptionGuard = async (req: express.Request, res: express.Response, ne
         .replace(/(<meta name="twitter:description" content=")[^"]*/, `$1${esc(desc)}`)
         .replace(/(<meta name="twitter:image" content=")[^"]*/, `$1${esc(img)}`)
         .replace(/(<meta name="description" content=")[^"]*/, `$1${esc(desc)}`)
-        .replace(/(<link rel="canonical" href=")[^"]*/, `$1${esc(url)}`);
+        .replace(/(<link rel="canonical" href=")[^"]*/, `$1${esc(url)}`)
+        .replace(/(<meta name="robots" content=")[^"]*/, `$1index,follow`);
       ogCache.set(slug, { html, at: Date.now() });
       return html;
     };
@@ -4554,13 +4606,18 @@ const subscriptionGuard = async (req: express.Request, res: express.Response, ne
       if (m) {
         try {
           const html = await catalogHtml(decodeURIComponent(m[1]));
-          if (html) return res.status(200).type('html').send(html);
-          return res.status(404).type('html').send(indexHtml);
-        } catch { /* cae al index normal */ }
+          if (html) return sendHtml(res, 200, html);
+          const missing = applySeo(notFoundHtml, {
+            title: 'Catálogo no encontrado | WowSmart',
+            description: 'Este catálogo no existe.',
+            canonical: `${publicBaseUrl}${normalizePath(req.path)}`,
+            robots: 'noindex,nofollow',
+          });
+          return sendHtml(res, 404, missing);
+        } catch { /* cae al HTML normal */ }
       }
-      const known = /^\/(|auth|checkout(\/[^/]+)?|privacidad|terminos|legal|cookies|reclamaciones|dashboard|superadmin|c\/[^/]+(\/mis-puntos)?)\/?$/.test(req.path);
-      res.setHeader('Cache-Control', 'no-cache');
-      res.status(known ? 200 : 404).type('html').send(indexHtml);
+      const page = htmlForPath(req.path);
+      return sendHtml(res, page.status, page.html);
     });
   }
 

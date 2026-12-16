@@ -1,7 +1,13 @@
 import { Link } from 'react-router-dom';
 import Logo from '../components/Logo';
+import { useDocumentMeta } from '../seo/useDocumentMeta';
 
 export default function NotFound() {
+  useDocumentMeta({
+    title: 'Página no encontrada | WowSmart',
+    description: 'Esta página no existe en WowSmart.',
+    robots: 'noindex,nofollow',
+  });
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center text-center px-6 font-sans">
       <Logo size="lg" className="mb-8" />

@@ -699,6 +699,9 @@ export default function Catalog() {
             )}
           </div>
         </div>
+        <p className="max-w-7xl mx-auto mt-8 pt-6 border-t border-slate-800 text-center text-xs">
+          <a href="/auth?mode=register&trial=true" className="text-slate-300 hover:text-white font-semibold">Crea tu catálogo gratis con WowSmart</a>
+        </p>
       </footer>
 
       {/* Cart Drawer */}

@@ -5,7 +5,9 @@ import { useEffect, useState } from "react";
 
 import Landing from "./pages/Landing";
 import { lazy, Suspense } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import MarketingPage from "./pages/marketing/MarketingPage";
+import { ADS_LANDING_PATHS } from "./seo/pages";
 import { initAnalytics, trackPageView } from "./lib/analytics";
 // Code splitting: solo la portada viaja en el paquete inicial; el resto se descarga al entrar.
 const ProtectedRoute = lazy(() => import("./components/ProtectedRoute"));
@@ -43,6 +45,10 @@ const AuthLinkErrorHandler = () => {
   return null;
 };
 const Loading = () => <div className="min-h-screen flex items-center justify-center" role="status" aria-label="Cargando"><div className="w-8 h-8 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin"></div></div>;
+const BlogArticleRoute = () => {
+  const { slug } = useParams();
+  return <MarketingPage path={`/blog/${slug || ''}`} />;
+};
 import WhatsAppButton from "./components/WhatsAppButton";
 
 const queryClient = new QueryClient();
@@ -56,6 +62,10 @@ export default function App() {
       <Suspense fallback={<Loading />}>
       <Routes>
         <Route path="/" element={<Landing />} />
+        {ADS_LANDING_PATHS.map(path => (
+          <Route key={path} path={path} element={<MarketingPage path={path} />} />
+        ))}
+        <Route path="/blog/:slug" element={<BlogArticleRoute />} />
         <Route path="/auth" element={<Auth />} />
         <Route path="/checkout/:planId" element={<Checkout />} />
         <Route path="/checkout" element={<Checkout />} />

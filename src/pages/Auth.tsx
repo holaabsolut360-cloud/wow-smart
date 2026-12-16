@@ -1,6 +1,7 @@
-import { track as gaTrack } from '../lib/analytics';
+import { track as gaTrack, trackTrialActivated } from '../lib/analytics';
 import React, { useState } from 'react';
 import { useEffect } from 'react';
+import { useDocumentMeta } from '../seo/useDocumentMeta';
 import { motion, AnimatePresence } from 'motion/react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ShoppingCart, Mail, Lock, User, ArrowRight, ArrowLeft, ShieldCheck, CheckCircle2 } from 'lucide-react';
@@ -43,6 +44,12 @@ export default function Auth() {
   const [resetDone, setResetDone] = useState(false);
   const navigate = useNavigate();
   const [expiredNotice, setExpiredNotice] = useState('');
+  useDocumentMeta({
+    title: 'Ingresar o crear cuenta | WowSmart',
+    description: 'Crea tu cuenta de WowSmart. La prueba dura 15 días y no pide tarjeta.',
+    canonicalPath: '/auth',
+    robots: 'noindex,nofollow',
+  });
 
   const handleExpiredRecovery = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -349,6 +356,7 @@ export default function Auth() {
               >
                 <div className="mb-8">
                   <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight mb-2">Crea tu cuenta</h2>
+                  <p className="text-sm font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 mb-3">15 días gratis, sin tarjeta</p>
                   <p className="text-slate-500">Comienza a vender hoy mismo con tu catálogo digital.</p>
                   {referralCode && <p className="mt-3 inline-block text-sm font-bold px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700">🎁 Te invitaron: 1 mes gratis al pagar tu primer plan</p>}
                 </div>
@@ -564,7 +572,9 @@ export default function Auth() {
                       throw new Error(data?.error || 'Error creating company');
                     }
 
+                    const created = await res.json().catch(() => null);
                     gaTrack('onboarding_step', { step: 'empresa_creada', rubro, referido: Boolean(referralCode) });
+                    trackTrialActivated(String(created?.id || ''), { rubro });
                     try { localStorage.removeItem('ws_ref'); } catch {}
                     navigate('/dashboard');
                   } catch(e: any) {
