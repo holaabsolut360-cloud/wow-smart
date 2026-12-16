@@ -22,21 +22,26 @@ const PLANS: Plan[] = [
 
 export default function PricingTable() {
   const [billing, setBilling] = useState<'mensual' | 'anual'>('mensual');
-  const anual = billing === 'anual';
+  // Solo el HTML estático del paquete SEO (sin el JavaScript de la app).
+  const seoStatic = typeof globalThis !== 'undefined' && Boolean((globalThis as { __WS_SEO_STATIC?: boolean }).__WS_SEO_STATIC);
+  const anual = !seoStatic && billing === 'anual';
   return (
     <section aria-label="Precios" className="w-full max-w-6xl mb-20 px-4">
       <div className="flex flex-col items-center gap-4 mb-10">
         <div className="inline-flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-sm md:text-base px-5 py-2.5 rounded-full shadow-sm text-center">
           🎁 Prueba 15 días gratis, sin tarjeta
         </div>
-        <div role="radiogroup" aria-label="Frecuencia de pago" className="inline-flex bg-white border border-slate-200 rounded-full p-1 shadow-sm">
+        {seoStatic ? (
+          <p className="text-sm text-slate-600 text-center max-w-xl">Precios mensuales sin IGV. El plan anual baja 20% y se paga de una vez por 12 meses. Con IGV (18%): S/ 17.70, S/ 46.02 y S/ 93.22 al mes.</p>
+        ) : null}
+        {!seoStatic && <div role="radiogroup" aria-label="Frecuencia de pago" className="inline-flex bg-white border border-slate-200 rounded-full p-1 shadow-sm">
           {(['mensual', 'anual'] as const).map(b => (
             <button key={b} type="button" role="radio" aria-checked={billing === b} onClick={() => setBilling(b)}
               className={`px-5 py-2 rounded-full text-sm font-bold transition-colors ${billing === b ? 'bg-indigo-600 text-white shadow' : 'text-slate-600 hover:text-indigo-600'}`}>
               {b === 'mensual' ? 'Mensual' : <>Anual <span className={`ml-1 text-[11px] px-2 py-0.5 rounded-full ${billing === b ? 'bg-amber-400 text-amber-950' : 'bg-emerald-100 text-emerald-700'}`}>-{ANNUAL_DISCOUNT_PCT}%</span></>}
             </button>
           ))}
-        </div>
+        </div>}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
@@ -55,7 +60,11 @@ export default function PricingTable() {
                   <span className={`font-medium ${f ? 'text-indigo-100' : 'text-slate-500'}`}>/mes</span>
                 </div>
                 <p className={`text-xs mt-1 min-h-[16px] font-semibold ${f ? 'text-amber-300' : 'text-emerald-600'}`}>
-                  {anual ? `S/ ${fmt(Math.round(price * 12 * 100) / 100)} al año · ahorras S/ ${fmt(Math.round((p.price - price) * 12 * 100) / 100)}` : (p.perDay || '')}
+                  {seoStatic
+                    ? `Anual: S/ ${fmt(annualMonthly(p.price))}/mes · S/ ${fmt(Math.round(annualMonthly(p.price) * 12 * 100) / 100)} al año, sin IGV`
+                    : anual
+                      ? `S/ ${fmt(Math.round(price * 12 * 100) / 100)} al año · ahorras S/ ${fmt(Math.round((p.price - price) * 12 * 100) / 100)}`
+                      : (p.perDay || '')}
                 </p>
               </div>
               <ul className="flex-grow space-y-4 mb-8">

@@ -11,7 +11,7 @@ export function SiteHeader() {
         <nav className="flex items-center gap-2 sm:gap-4 text-sm font-semibold">
           <Link to="/precios" className="text-slate-700 hover:text-indigo-600">Precios</Link>
           <Link to="/blog" className="hidden sm:inline text-slate-700 hover:text-indigo-600">Guías</Link>
-          <Link to="/auth" className="text-slate-700 hover:text-indigo-600">Ingresar</Link>
+          <Link to="/auth" data-ws-auth="label" className="text-slate-700 hover:text-indigo-600">Ingresar</Link>
           <Link to={TRIAL_HREF} className="bg-indigo-600 text-white px-3 sm:px-4 py-2 rounded-full hover:bg-indigo-700 shadow-sm">
             Prueba gratis
           </Link>

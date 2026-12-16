@@ -29,7 +29,7 @@ export default function Landing() {
           <a href="#planes" className="hidden md:block hover:text-indigo-600 transition-colors">Planes</a>
           <Link to="/precios" className="hover:text-indigo-600 transition-colors">Precios</Link>
           <a href="#demo" className="hidden md:block hover:text-indigo-600 transition-colors">Demo</a>
-          <Link to="/auth" className="font-semibold text-slate-700 hover:text-indigo-600 transition-colors">Ingresar</Link>
+          <Link to="/auth" data-ws-auth="label" className="font-semibold text-slate-700 hover:text-indigo-600 transition-colors">Ingresar</Link>
           <Link to="/auth?mode=register&trial=true" className="bg-indigo-600 text-white px-4 md:px-5 py-2.5 rounded-full hover:bg-indigo-700 transition-colors shadow-sm">
             Prueba Gratuita
           </Link>

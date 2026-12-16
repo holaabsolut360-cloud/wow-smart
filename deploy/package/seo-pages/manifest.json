@@ -1,0 +1,22 @@
+{
+  "css": "/seo-assets/seo-marketing-77ba6a40.css",
+  "pages": {
+    "/": "index.html",
+    "/punto-de-venta": "punto-de-venta.html",
+    "/catalogo-digital": "catalogo-digital.html",
+    "/tienda-online": "tienda-online.html",
+    "/inventario": "inventario.html",
+    "/cobros-yape-plin": "cobros-yape-plin.html",
+    "/fidelizacion": "fidelizacion.html",
+    "/bodegas": "bodegas.html",
+    "/minimarkets": "minimarkets.html",
+    "/restaurantes": "restaurantes.html",
+    "/ferreterias": "ferreterias.html",
+    "/tiendas-de-ropa": "tiendas-de-ropa.html",
+    "/precios": "precios.html",
+    "/blog": "blog.html",
+    "/blog/control-de-ventas-bodega": "blog/control-de-ventas-bodega.html",
+    "/blog/catalogo-digital-whatsapp": "blog/catalogo-digital-whatsapp.html",
+    "/blog/como-cobrar-con-yape-y-plin": "blog/como-cobrar-con-yape-y-plin.html"
+  }
+}
